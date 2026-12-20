@@ -3,6 +3,7 @@ class_name MidnightCarriage
 
 const G = preload("res://geometry.gd")
 const M = preload("res://materials.gd")
+const TABLE_Y := .903
 var g: MidnightGeometry
 var wood: Material
 var darkwood: Material
@@ -10,6 +11,7 @@ var brass: Material
 var darkbrass: Material
 var velvet: Material
 var curtain: Material
+var curtain_tie: Material
 var linen: Material
 var porcelain: Material
 var blue: Material
@@ -34,6 +36,7 @@ func _ready() -> void:
 	darkbrass=M.solid(Color("#765023"),.4,.6)
 	velvet=M.surface(1,Color("#175447"))
 	curtain=M.surface(1,Color("#234a40"))
+	curtain_tie=M.solid(Color("#c6a16a"),.57)
 	linen=M.surface(3,Color("#eee1bf"))
 	porcelain=M.solid(Color("#f0e2c1"),.22)
 	blue=M.solid(Color("#122a4c"),.28,.2)
@@ -42,9 +45,9 @@ func _ready() -> void:
 	flame_mat=M.solid(Color("#ffb44f"),.5,0,4)
 	glass=M.solid(Color("#bedbe0"),.1,.05)
 	glass.transparency=BaseMaterial3D.TRANSPARENCY_ALPHA
-	glass.albedo_color.a=.25
+	glass.albedo_color.a=.16
 	glass.rim_enabled=true
-	glass.rim=.5
+	glass.rim=.27
 	window_glass=M.solid(Color("#a6c7d6"),.24,.0)
 	window_glass.transparency=BaseMaterial3D.TRANSPARENCY_ALPHA
 	window_glass.albedo_color.a=.065
@@ -110,7 +113,9 @@ func architecture() -> void:
 
 func window_bay(s: int,z: float) -> void:
 	# Tall broad windows with dark reveals and layered metal mouldings.
-	for zz in [z-1.8,z+1.8]:
+	var pillars := [z+1.8]
+	if is_equal_approx(z,-7.2): pillars.push_front(z-1.8)
+	for zz in pillars:
 		g.box(Vector3(s*1.72,1.61,zz),Vector3(.2,1.6,.42),darkwood)
 		g.box(Vector3(s*1.60,1.62,zz),Vector3(.10,1.55,.30),wood)
 		for dz in [-.10,.10]:
@@ -118,6 +123,9 @@ func window_bay(s: int,z: float) -> void:
 	for zz in [z-1.30,z+1.30]:
 		g.box(Vector3(s*1.65,1.61,zz),Vector3(.19,1.48,.14),wood)
 		g.box(Vector3(s*1.53,1.61,zz),Vector3(.025,1.44,.024),gold)
+	for d in [-1,1]:
+		# Solid recessed jambs connect the window reveal to the shared pillars.
+		g.box(Vector3(s*1.70,1.61,z+d*1.48),Vector3(.17,1.48,.30),darkwood)
 	for y in [.89,2.31]:
 		g.box(Vector3(s*1.65,y,z),Vector3(.23,.13,2.75),wood)
 		g.box(Vector3(s*1.50,y,z),Vector3(.028,.025,2.77),brass)
@@ -135,7 +143,7 @@ func window_bay(s: int,z: float) -> void:
 	# Two tied-back, draped velvet curtains with real folds.
 	for d in [-1,1]:
 		var node := Node3D.new()
-		node.position=Vector3(s*1.43,2.28,z+d*1.26)
+		node.position=Vector3(s*1.43,2.25,z+d*1.26)
 		add_child(node)
 		curtains.append(node)
 		var st := SurfaceTool.new()
@@ -145,9 +153,7 @@ func window_bay(s: int,z: float) -> void:
 				for ij in [Vector2i(c,r),Vector2i(c+1,r),Vector2i(c+1,r+1),Vector2i(c,r),Vector2i(c+1,r+1),Vector2i(c,r+1)]:
 					var u: float=ij.x/32.0
 					var v: float=ij.y/20.0
-					var width: float=.42-.25*exp(-pow((v-.62)*5.3,2.0))
-					var p := Vector3(s*(.025+.038*cos(u*TAU*5.0+v*1.3)), -v*1.28, -d*u*width+d*.06*sin(v*PI))
-					st.add_vertex(p)
+					st.add_vertex(curtain_point(s,d,u,v))
 		st.generate_normals()
 		var cm := curtain.duplicate()
 		# Surface is shown from both sides, including at the folds.
@@ -156,11 +162,35 @@ func window_bay(s: int,z: float) -> void:
 			sh.code=curtain.shader.code.replace("render_mode diffuse_burley","render_mode cull_disabled, diffuse_burley")
 			cm.shader=sh
 		g.object(st.commit(),cm,Vector3.ZERO,Vector3.ZERO,node)
-		g.rod(Vector3(s*1.43,1.49,z+d*1.26),Vector3(s*1.43,1.49,z+d*1.06),.025,gold)
-		g.ball(Vector3(s*1.40,1.41,z+d*1.07),Vector3(.035,.13,.035),gold)
-	g.rod(Vector3(s*1.40,2.32,z-1.46),Vector3(s*1.40,2.32,z+1.46),.022,brass)
+		var tie := PackedVector3Array()
+		for i in range(13):
+			var u := i/12.0
+			var p := curtain_point(s,d,u,.63)
+			# The cord spans the outside of the gathered folds in a smooth arc.
+			var front_x := curtain_point(s,d,0,.63).x-s*(.045+.007*sin(u*PI))
+			p.x=lerpf(p.x,front_x,smoothstep(0,.15,u)*smoothstep(0,.15,1-u))
+			p.z+=d*.009*(1.0-2.0*u)
+			p.y-=.012*sin(u*PI)
+			tie.append(p)
+		g.path(tie,.012,curtain_tie,node)
+		for p in tie:
+			g.ball(p,Vector3.ONE*.024,curtain_tie,node)
+		var tassel := tie[-1]+Vector3(-s*.005,-.07,0)
+		g.rod(tie[-1],tassel,.006,curtain_tie,node)
+		g.ball(tassel+Vector3(0,-.026,0),Vector3(.029,.071,.029),curtain_tie,node)
+		for u in [0.08,.36,.64,.92]:
+			var p := curtain_point(s,d,u,0)
+			g.ring(Vector3(s*.045,.045,p.z),.045,.006,brass,Vector3(PI*.5,0,0),node)
+	g.rod(Vector3(s*1.475,2.295,z-1.46),Vector3(s*1.475,2.295,z+1.46),.017,brass)
 	for d in [-1,1]:
-		g.ball(Vector3(s*1.40,2.32,z+d*1.49),Vector3(.077,.077,.077),gold)
+		g.ball(Vector3(s*1.475,2.295,z+d*1.49),Vector3(.063,.063,.063),gold)
+
+func curtain_point(s: int,d: int,u: float,v: float) -> Vector3:
+	var width := .42-.25*exp(-pow((v-.63)*5.3,2.0))
+	# The lower folds tuck into the clearance behind the seat and clear the sill.
+	var wallward := .175*smoothstep(.55,.83,v)
+	var fold_depth := lerpf(.032,.014,smoothstep(.55,.83,v))
+	return Vector3(s*(.035+wallward+fold_depth*cos(u*TAU*5.0+v*1.3)), -v*1.23, -d*u*width+d*.06*sin(v*PI))
 
 func dining_bay(s: int,z: float,index: int) -> void:
 	var x: float=s*1.06
@@ -174,26 +204,25 @@ func dining_bay(s: int,z: float,index: int) -> void:
 			for i in range(5):
 				var px: float=x-.36+i*.18+(row%2)*.025
 				var py: float=.63+row*.19
-				g.ball(Vector3(px,py,seatz+d*.155),Vector3(.035,.035,.025),darkbrass)
-				if i<4 and row<2:
-					g.rod(Vector3(px,py,seatz+d*.156),Vector3(px+.09,py+.095,seatz+d*.153),.005,velvet)
+				var surface_z: float=seatz+d*(.28-.11*pow(maxf(0.0,1.0-pow(absf(px-x)/.52,2.0/.44)-pow(absf(py-.82)/.415,2.0/.44)),.44/2.0))
+				g.ball(Vector3(px,py,surface_z-d*.006),Vector3(.029,.029,.020),darkbrass)
 		for side in [-1,1]:
 			g.cushion(Vector3(x+side*.50,.66,seatz),Vector3(.11,.15,.60),velvet)
 			g.cylinder(Vector3(x+side*.45,.19,seatz-d*.18),.035,.052,.30,wood)
-		g.rod(Vector3(x-.47,.56,seatz-d*.29),Vector3(x+.47,.56,seatz-d*.29),.014,gold)
+		g.rod(Vector3(x-.44,.365,seatz-d*.294),Vector3(x+.44,.365,seatz-d*.294),.008,gold)
 	# Pedestal and soft draped tablecloth.
 	g.cylinder(Vector3(x,.36,z),.085,.13,.67,darkwood)
 	g.cylinder(Vector3(x,.11,z),.21,.25,.08,brass)
-	g.cushion(Vector3(x,.83,z),Vector3(.94,.13,1.12),darkwood)
+	g.cushion(Vector3(x,.83,z),Vector3(.90,.13,1.08),darkwood)
 	tablecloth(x,z)
 	for d in [-1,1]:
-		setting(x,z+d*.31,d,s)
-	var lampx: float=x+s*.28
+		setting(x,z+d*.34,d,s)
+	var lampx: float=x+s*.30
 	var lampz: float=z+.01
 	var root := Node3D.new()
-	root.position=Vector3(lampx,.91,lampz)
+	root.position=Vector3(lampx,TABLE_Y,lampz)
 	add_child(root)
-	g.cylinder(Vector3(0,.028,0),.095,.12,.05,brass,Vector3.ZERO,root)
+	g.cylinder(Vector3(0,.025,0),.095,.12,.05,brass,Vector3.ZERO,root)
 	g.cylinder(Vector3(0,.13,0),.018,.035,.20,brass,Vector3.ZERO,root)
 	g.ball(Vector3(0,.23,0),Vector3(.075,.06,.075),brass,root)
 	g.cylinder(Vector3(0,.34,0),.075,.145,.19,lightshade,Vector3.ZERO,root).cast_shadow=0
@@ -204,29 +233,31 @@ func dining_bay(s: int,z: float,index: int) -> void:
 	lamps.append(lamp)
 	light(Vector3(lampx,.96,lampz),Color("#ffd7aa"),.30,1.35,false)
 	if (index+s)%3==0:
-		book(x-s*.12,z)
+		book(x-s*.035,z)
 	elif (index+s)%3==1:
-		chess(x-s*.12,z)
+		chess(x-s*.035,z)
 	else:
-		g.box(Vector3(x-s*.12,.92,z),Vector3(.20,.015,.15),linen,Vector3(0,.24,0))
-		g.box(Vector3(x-s*.12,.929,z),Vector3(.14,.008,.09),porcelain,Vector3(0,-.26,0))
+		g.box(Vector3(x-s*.035,.911,z),Vector3(.20,.015,.15),linen,Vector3(0,.24,0))
+		g.box(Vector3(x-s*.035,.923,z),Vector3(.14,.008,.09),porcelain,Vector3(0,.24,0))
 		for j in range(4):
-			g.box(Vector3(x-s*.12,.934,z-.028+j*.015),Vector3(.09,.001,.002),darkwood)
-		g.cylinder(Vector3(x-s*.28,.96,z+.09),.041,.041,.025,brass)
-		g.ring(Vector3(x-s*.28,.975,z+.09),.033,.004,gold)
-		g.rod(Vector3(x-s*.28,.978,z+.09),Vector3(x-s*.28+.019,.978,z+.10),.002,darkwood)
+			var line := Vector3(0,.004,-.028+j*.015).rotated(Vector3.UP,.24)
+			g.box(Vector3(x-s*.035,.923,z)+line,Vector3(.09,.001,.002),darkwood,Vector3(0,.24,0))
+		g.cylinder(Vector3(x-s*.32,TABLE_Y+.013,z+.135),.041,.041,.026,brass)
+		g.ring(Vector3(x-s*.32,TABLE_Y+.026,z+.135),.033,.003,gold)
+		g.rod(Vector3(x-s*.32,TABLE_Y+.028,z+.135),Vector3(x-s*.32+.019,TABLE_Y+.028,z+.145),.002,darkwood)
 	# One candle, independently flickering.
-	var cx: float=x-s*.27
-	g.cylinder(Vector3(cx,.94,z-.08),.046,.055,.035,brass)
-	g.cylinder(Vector3(cx,1.0,z-.08),.024,.026,.10,porcelain)
-	var f := g.ball(Vector3(cx,1.072,z-.08),Vector3(.022,.058,.023),flame_mat)
+	var cx: float=x-s*.32
+	g.cylinder(Vector3(cx,TABLE_Y+.0175,z-.075),.046,.055,.035,brass)
+	g.cylinder(Vector3(cx,TABLE_Y+.083,z-.075),.024,.026,.10,porcelain)
+	g.cylinder(Vector3(cx,TABLE_Y+.137,z-.075),.002,.002,.012,darkwood)
+	var f := g.ball(Vector3(cx,TABLE_Y+.167,z-.075),Vector3(.022,.058,.023),flame_mat)
 	flames.append(f)
-	light(Vector3(cx,1.09,z-.08),Color("#ff9c4c"),.10,.65,false)
+	light(Vector3(cx,TABLE_Y+.18,z-.075),Color("#ff9c4c"),.10,.65,false)
 
 func tablecloth(x: float,z: float) -> void:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var center := Vector3(x,.903,z)
+	var center := Vector3(x,TABLE_Y,z)
 	for i in range(64):
 		var a := TAU*i/64.0
 		var b := TAU*(i+1)/64.0
@@ -235,7 +266,7 @@ func tablecloth(x: float,z: float) -> void:
 				var ang: float = TAU*ij.x/64.0
 				var t: float = ij.y/6.0
 				var v := Vector2(cos(ang),sin(ang))
-				v=Vector2(signf(v.x)*pow(absf(v.x),.27)*.465,signf(v.y)*pow(absf(v.y),.27)*.56)
+				v=Vector2(signf(v.x)*pow(absf(v.x),.27)*.48,signf(v.y)*pow(absf(v.y),.27)*.58)
 				var horizontal := minf(1,t*2.0)
 				var drop := maxf(0,t*2.0-1.0)
 				st.add_vertex(center+Vector3(v.x*(horizontal+.018*sin(ang*17.0)*drop),-.23*drop+.025*sin(ang*18.0)*drop,v.y*(horizontal+.018*sin(ang*17.0)*drop)))
@@ -246,40 +277,57 @@ func tablecloth(x: float,z: float) -> void:
 	fabric.shader=sh
 	g.object(st.commit(),fabric,Vector3.ZERO)
 
+func plate(x: float,y: float,z: float,radius: float,depth: float,trim: Material) -> void:
+	# A shallow ceramic dish with a flat foot and raised, continuous rim.
+	var profile := PackedVector2Array([Vector2(0,0),Vector2(radius*.60,0),Vector2(radius*.80,depth*.25),Vector2(radius,depth*.78),Vector2(radius,depth*.93),Vector2(radius*.96,depth),Vector2(radius*.78,depth*.55),Vector2(radius*.60,depth*.50),Vector2(0,depth*.50)])
+	g.lathe(profile,porcelain,Vector3(x,y,z))
+	g.ring(Vector3(x,y+depth*.97,z),radius*.965,.0018,trim)
+
 func setting(x: float,z: float,d: int,s: int) -> void:
-	g.cylinder(Vector3(x,.914,z),.145,.13,.014,porcelain)
-	g.ring(Vector3(x,.927,z),.128,.006,gold)
-	g.cylinder(Vector3(x,.93,z),.095,.085,.014,porcelain)
-	g.ring(Vector3(x,.943,z),.085,.004,blue)
+	plate(x,TABLE_Y+.001,z,.145,.020,gold)
+	plate(x,TABLE_Y+.011,z,.095,.017,blue)
+	# Utensils follow the diner and stay between the dishes and drinkware.
+	var utensil_y := TABLE_Y+.008
 	for off in [-1,1]:
-		var xx: float=x+off*.19
-		g.rod(Vector3(xx,.918,z-.09),Vector3(xx,.918,z+.082),.009,brass)
-		if off==1:
-			g.ball(Vector3(xx,.922,z+.09),Vector3(.027,.009,.055),brass)
+		var xx: float=x+off*.187
+		g.rod(Vector3(xx,utensil_y,z+d*.10),Vector3(xx,utensil_y,z-d*.035),.007,brass)
+		if off==d:
+			g.ball(Vector3(xx,utensil_y,z-d*.055),Vector3(.023,.009,.058),brass)
 		else:
-			for k in range(3):
-				g.rod(Vector3(xx+(k-1)*.008,.921,z+.074),Vector3(xx+(k-1)*.008,.921,z+.115),.003,brass)
-	var gx: float=x+s*.25
-	var gz: float=z-d*.09
-	g.cylinder(Vector3(gx,.915,gz),.04,.045,.012,glass)
-	g.cylinder(Vector3(gx,.975,gz),.008,.008,.11,glass)
-	g.lathe(PackedVector2Array([Vector2(.008,0),Vector2(.024,.015),Vector2(.040,.052),Vector2(.043,.081),Vector2(.036,.107),Vector2(.033,.107),Vector2(.040,.081),Vector2(.037,.052),Vector2(.020,.019),Vector2(.004,.004)]),glass,Vector3(gx,1.004,gz)).cast_shadow=0
-	g.ring(Vector3(gx,1.11,gz),.037,.004,glass).cast_shadow=0
+			g.box(Vector3(xx,utensil_y,z-d*.043),Vector3(.026,.006,.025),brass)
+			for k in range(4):
+				var tine_x := xx+(k-1.5)*.0065
+				g.rod(Vector3(tine_x,utensil_y,z-d*.051),Vector3(tine_x,utensil_y,z-d*.083),.0024,brass)
+	var gx: float=x+s*.30
+	var gz: float=z-d*.065
+	var goblet := PackedVector2Array([Vector2(0,0),Vector2(.039,0),Vector2(.043,.004),Vector2(.041,.009),Vector2(.012,.011),Vector2(.006,.017),Vector2(.005,.092),Vector2(.009,.102),Vector2(.019,.108),Vector2(.035,.14),Vector2(.043,.173),Vector2(.038,.201),Vector2(.035,.201),Vector2(.040,.173),Vector2(.032,.14),Vector2(.016,.111),Vector2(0,.107)])
+	g.lathe(goblet,glass,Vector3(gx,TABLE_Y+.001,gz)).cast_shadow=0
 	if d==1:
-		var tx: float=x-s*.23
-		g.cylinder(Vector3(tx,.923,gz),.065,.058,.014,porcelain)
-		g.lathe(PackedVector2Array([Vector2(.0,0),Vector2(.030,0),Vector2(.038,.009),Vector2(.047,.059),Vector2(.045,.068),Vector2(.041,.068),Vector2(.043,.058),Vector2(.034,.012),Vector2(0,.008)]),porcelain,Vector3(tx,.93,gz))
-		g.cylinder(Vector3(tx,.989,gz),.041,.041,.006,M.solid(Color("#843d16"),.24))
-		g.ring(Vector3(tx,.998,gz),.046,.004,gold)
-		g.ring(Vector3(tx-s*.050,.966,gz),.025,.007,porcelain,Vector3(PI*.5,0,0))
+		var tx: float=x-s*.30
+		var tz := z-d*.012
+		plate(tx,TABLE_Y+.001,tz,.069,.012,gold)
+		var cup_y := TABLE_Y+.007
+		g.lathe(PackedVector2Array([Vector2(0,0),Vector2(.030,0),Vector2(.038,.009),Vector2(.047,.059),Vector2(.045,.068),Vector2(.041,.068),Vector2(.043,.058),Vector2(.034,.012),Vector2(0,.008)]),porcelain,Vector3(tx,cup_y,tz))
+		g.cylinder(Vector3(tx,cup_y+.059,tz),.041,.041,.003,M.solid(Color("#843d16"),.24))
+		g.ring(Vector3(tx,cup_y+.068,tz),.043,.002,gold)
+		g.ring(Vector3(tx-s*.050,cup_y+.036,tz),.022,.005,porcelain,Vector3(PI*.5,0,0))
 		var n := Node3D.new()
-		n.position=Vector3(tx,1.02,gz)
+		n.position=Vector3(tx,cup_y+.082,tz)
 		add_child(n)
 		steam.append(n)
+		var m := ShaderMaterial.new()
+		var shader := Shader.new()
+		shader.code="""
+shader_type spatial;
+render_mode unshaded, depth_draw_never;
+void fragment(){
+	ALBEDO=vec3(.74,.78,.82);
+	ALPHA=.045*pow(max(0.0,dot(normalize(NORMAL),normalize(VIEW))),3.0);
+}
+"""
+		m.shader=shader
 		for j in range(5):
-			var m := M.solid(Color(.72,.80,.88,.063),1)
-			m.transparency=BaseMaterial3D.TRANSPARENCY_ALPHA
-			var puff := g.ball(Vector3.ZERO,Vector3(.04,.10,.04),m,n)
+			var puff := g.ball(Vector3.ZERO,Vector3(.026,.065,.026),m,n)
 			puff.cast_shadow=0
 
 func book(x: float,z: float) -> void:

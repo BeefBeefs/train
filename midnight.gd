@@ -86,6 +86,8 @@ void fragment() {
 		call_deferred("smoke_test")
 	elif "--capture" in OS.get_cmdline_user_args():
 		call_deferred("capture_views")
+	elif "--capture-details" in OS.get_cmdline_user_args():
+		call_deferred("capture_details")
 
 func setup_environment() -> void:
 	var env := Environment.new()
@@ -293,4 +295,24 @@ func capture_views() -> void:
 		var path := "res://render/view_%02d.png" % (i+1)
 		var error := img.save_png(ProjectSettings.globalize_path(path))
 		print("Capture ",path,": ",error)
+	get_tree().quit()
+
+func capture_details() -> void:
+	capturing=true
+	paused=true
+	tour=false
+	hint.hide()
+	optics.dof_blur_far_enabled=false
+	camera.fov=64
+	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path("res://render"))
+	for bay in range(5):
+		var z := -7.2+bay*3.6
+		for side in [-1,1]:
+			rig.position=Vector3(-side*.20,1.76,z+.12)
+			rig.look_at(carriage.to_global(Vector3(side*1.06,1.12,z)),Vector3.UP)
+			for frame in range(12):
+				await RenderingServer.frame_post_draw
+			var path := "res://render/detail_%02d_%s.png" % [bay+1,"left" if side<0 else "right"]
+			var error := get_viewport().get_texture().get_image().save_png(ProjectSettings.globalize_path(path))
+			print("Capture ",path,": ",error)
 	get_tree().quit()

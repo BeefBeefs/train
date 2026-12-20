@@ -49,3 +49,5 @@ godot --path . -- --capture
 ```
 This saves PNG files to the project's `render/` directory and exits.
 
+For inspection of the table settings and both curtains in every dining bay, run `godot --path . -- --capture-details`. It captures all ten bays to the same directory with depth of field disabled.
+
