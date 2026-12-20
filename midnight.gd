@@ -104,9 +104,9 @@ func setup_environment() -> void:
 	env.glow_hdr_threshold=1.3
 	env.fog_enabled=true
 	env.fog_light_color=Color("#6d83a8")
-	env.fog_light_energy=.55
-	env.fog_density=.005
-	env.fog_sky_affect=.18
+	env.fog_light_energy=.30
+	env.fog_density=.004
+	env.fog_sky_affect=.10
 	env.adjustment_enabled=true
 	env.adjustment_brightness=1.02
 	env.adjustment_contrast=1.035
@@ -127,7 +127,7 @@ func setup_environment() -> void:
 	moon=DirectionalLight3D.new()
 	moon.rotation_degrees=Vector3(-35,-65,0)
 	moon.light_color=Color("#adc9ff")
-	moon.light_energy=.78
+	moon.light_energy=.48
 	moon.shadow_enabled=true
 	moon.directional_shadow_max_distance=42
 	moon.directional_shadow_split_1=.12
@@ -164,7 +164,7 @@ func _process(dt: float) -> void:
 		carriage.animate(clock)
 		carriage.rotation.z=sin(clock*1.25)*.0026+sin(clock*.37)*.002
 		carriage.position.y=sin(clock*4.6)*.007
-		moon.light_energy=.72+.095*sin(clock*.9)+.045*sin(clock*3.2)
+		moon.light_energy=.48+.055*sin(clock*.9)+.025*sin(clock*3.2)
 	for i in range(dust_positions.size()):
 		var p := dust_positions[i]+Vector3(sin(clock*.3+i)*.06,sin(clock*.4+i*1.2)*.14,cos(clock*.26+i)*.1)
 		dust.multimesh.set_instance_transform(i,Transform3D(Basis().scaled(Vector3.ONE*(.006+.005*(i%3))),p))

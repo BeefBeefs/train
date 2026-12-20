@@ -45,9 +45,10 @@ func _ready() -> void:
 	glass.albedo_color.a=.25
 	glass.rim_enabled=true
 	glass.rim=.5
-	window_glass=M.solid(Color("#a6c7d6"),.13,.08)
+	window_glass=M.solid(Color("#a6c7d6"),.24,.0)
 	window_glass.transparency=BaseMaterial3D.TRANSPARENCY_ALPHA
 	window_glass.albedo_color.a=.065
+	window_glass.metallic_specular=.16
 	architecture()
 	for i in range(5):
 		var z := -7.2+i*3.6

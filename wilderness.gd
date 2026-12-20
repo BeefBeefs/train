@@ -6,9 +6,12 @@ const M = preload("res://materials.gd")
 var rng := RandomNumberGenerator.new()
 var g: MidnightGeometry
 var snow: Material
+var terrain_snow: Material
+var mountain_surface: Material
 var ice: Material
 var rock: Material
-var pine: Material
+var pine: StandardMaterial3D
+var pine_mesh: ArrayMesh
 var trunk: Material
 var terrain_chunks: Array[Node3D]=[]
 var far_chunks: Array[Node3D]=[]
@@ -23,9 +26,13 @@ func _ready() -> void:
 	rng.seed=87662
 	g=G.new(self)
 	snow=M.solid(Color("#a4bdd5"),.89)
+	terrain_snow=M.alpine_surface(false)
+	mountain_surface=M.alpine_surface(true)
 	ice=M.solid(Color("#3f748e"),.18,.24)
 	rock=M.solid(Color("#3a526e"),.91)
-	pine=M.solid(Color("#193e43"),.96)
+	pine=M.solid(Color.WHITE,.96)
+	pine.vertex_color_use_as_albedo=true
+	pine_mesh=create_pine_mesh()
 	trunk=M.solid(Color("#394044"),.95)
 	for i in range(CHUNK_COUNT):
 		var chunk := Node3D.new()
@@ -82,7 +89,7 @@ func create_chunk(n: Node3D,variant: int) -> void:
 				var z: float = -50+p.y*4.0
 				st.add_vertex(Vector3(x,terrain_height(x,z,variant),z))
 	st.generate_normals()
-	var terrain := g.object(st.commit(),snow,Vector3.ZERO,Vector3.ZERO,n)
+	var terrain := g.object(st.commit(),terrain_snow,Vector3.ZERO,Vector3.ZERO,n)
 	terrain.cast_shadow=0
 	# Raised ballast and iron rails, with repeated sleepers.
 	g.box(Vector3(0,-.84,0),Vector3(3.3,.45,100),rock,Vector3.ZERO,n)
@@ -98,12 +105,7 @@ func create_chunk(n: Node3D,variant: int) -> void:
 				g.box(Vector3(s*1.46,-.66,z),Vector3(.3,.4,2.1),rock,Vector3.ZERO,n)
 		for s in [-1,1]:
 			g.box(Vector3(s*34,-9.0,0),Vector3(58,.08,95),ice,Vector3.ZERO,n)
-	# MultiMesh layers keep hundreds of irregular conifers inexpensive.
-	var top_mesh := CylinderMesh.new()
-	top_mesh.top_radius=0.0
-	top_mesh.bottom_radius=1.0
-	top_mesh.height=1.0
-	top_mesh.radial_segments=9
+	# Instanced, continuous canopies include snow on the branches themselves.
 	var bark_mesh := CylinderMesh.new()
 	bark_mesh.top_radius=.08
 	bark_mesh.bottom_radius=.14
@@ -111,10 +113,9 @@ func create_chunk(n: Node3D,variant: int) -> void:
 	bark_mesh.radial_segments=6
 	var bases: Array[Transform3D]=[]
 	var crowns: Array[Transform3D]=[]
-	var caps: Array[Transform3D]=[]
 	for i in range(150 if variant%4!=2 else 42):
 		var s := -1 if i%2==0 else 1
-		var x: float=s*rng.randf_range(4.0,62.0)
+		var x: float=s*rng.randf_range(6.5,62.0)
 		if variant%4==2: x=s*rng.randf_range(40,68)
 		if variant%4==3 and absf(x)<16: continue
 		var z := rng.randf_range(-49,49)
@@ -122,18 +123,11 @@ func create_chunk(n: Node3D,variant: int) -> void:
 		var root := Vector3(x,terrain_height(x,z,variant),z)
 		var tilt := rng.randf_range(-.07,.07)
 		bases.append(Transform3D(Basis(Vector3.FORWARD,tilt).scaled(Vector3(h*.18,h*.88,h*.18)),root+Vector3(0,h*.44,0)))
-		var w := h*rng.randf_range(.17,.25)
-		for j in range(5):
-			var f: float=j/5.0
-			var radius: float=w*(1-f*.70)*rng.randf_range(.83,1.08)
-			var y: float=h*(.32+f*.68)
-			var offset := Vector3(rng.randf_range(-.12,.12),y,rng.randf_range(-.12,.12))
-			var rot := Basis(Vector3.UP,rng.randf_range(0,TAU))
-			crowns.append(Transform3D(rot.scaled(Vector3(radius,h*.39,radius)),root+offset))
-			caps.append(Transform3D(rot.scaled(Vector3(radius*.87,h*.32,radius*.87)),root+offset+Vector3(0,h*.055,0)))
+		var w := h*rng.randf_range(.16,.24)
+		var rot := Basis(Vector3.UP,rng.randf_range(0,TAU))*Basis(Vector3.FORWARD,tilt)
+		crowns.append(Transform3D(rot.scaled(Vector3(w,h,w)),root))
 	batch(n,bark_mesh,trunk,bases)
-	batch(n,top_mesh,pine,crowns)
-	batch(n,top_mesh,snow,caps)
+	batch(n,pine_mesh,pine,crowns)
 	# Near mountain foothills and occasional isolated chalet.
 	for s in [-1,1]:
 		for j in range(3):
@@ -148,6 +142,46 @@ func create_chunk(n: Node3D,variant: int) -> void:
 		mat.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED
 		var p := g.ball(Vector3((-1 if i%2==0 else 1)*rng.randf_range(32,65),-2.5,rng.randf_range(-40,40)),Vector3(35,2.5,42),mat,n)
 		p.cast_shadow=0
+
+func create_pine_mesh() -> ArrayMesh:
+	const SEGMENTS := 20
+	const TIERS := 7
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var points: Array[Vector3]=[]
+	var colors: Array[Color]=[]
+	var needles := Color("#25434a")
+	var branch_snow := Color("#a5c3db")
+	# Each tier has a dark underside, drooping branch tips and a snowy upper slope.
+	var profile := [Vector3(0.0,.50,0.0),Vector3(.025,1.0,.06),Vector3(.055,.87,.85),Vector3(.095,.64,1.0),Vector3(.115,.50,.68)]
+	for tier in range(TIERS):
+		var base_y := .14+tier*.119
+		var width := pow(1.0-float(tier)/TIERS,.79)
+		for ring in range(profile.size()):
+			var section: Vector3=profile[ring]
+			for j in range(SEGMENTS):
+				var angle := TAU*j/SEGMENTS+tier*.41
+				var branch := sin(j*TAU/4.0+tier*1.9)
+				var irregularity := .93+.11*branch+.07*sin(j*2.9+tier)
+				var radius := width*section.y*irregularity
+				var y := base_y+section.x-.023*width*branch*section.y
+				points.append(Vector3(cos(angle)*radius,y,sin(angle)*radius))
+				var snow_cover := clampf(section.z+.19*sin(j*1.7+tier*2.1),0,1)
+				colors.append(needles.lerp(branch_snow,snow_cover))
+	# Close the canopy with a narrow, snow-covered tip.
+	for j in range(SEGMENTS):
+		points.append(Vector3(0,1.03,0))
+		colors.append(branch_snow)
+	for ring in range(TIERS*profile.size()):
+		for j in range(SEGMENTS):
+			var curr := ring*SEGMENTS+j
+			var next := ring*SEGMENTS+(j+1)%SEGMENTS
+			for idx in [curr,next,next+SEGMENTS,curr,next+SEGMENTS,curr+SEGMENTS]:
+				st.set_color(colors[idx])
+				st.add_vertex(points[idx])
+	st.generate_normals()
+	st.index()
+	return st.commit()
 
 func batch(n: Node3D,mesh: Mesh,mat: Material,transforms: Array[Transform3D]) -> void:
 	var m := MultiMesh.new()
@@ -187,17 +221,9 @@ func mountain(n: Node3D,p: Vector3,width: float,height: float) -> void:
 			var next := r*SEGMENTS+(j+1)%SEGMENTS
 			for idx in [curr,next,next+SEGMENTS,curr,next+SEGMENTS,curr+SEGMENTS]:
 				var v := points[idx]
-				var f := v.y/height
-				var snowy := smoothstep(.20,.88,f)*.75+.2
-				var c := Color("#3b506a").lerp(Color("#bfd4e9"),snowy)
-				c=c.darkened((1.0-ridge[j])*.15)
-				st.set_color(c)
 				st.add_vertex(v)
 	st.generate_normals()
-	var mat := StandardMaterial3D.new()
-	mat.vertex_color_use_as_albedo=true
-	mat.roughness=.94
-	g.object(st.commit(),mat,p,Vector3.ZERO,n).cast_shadow=0
+	g.object(st.commit(),mountain_surface,p,Vector3.ZERO,n).cast_shadow=0
 
 func cabin(n: Node3D,p: Vector3) -> void:
 	var mat := M.solid(Color("#563b32"),.9)
